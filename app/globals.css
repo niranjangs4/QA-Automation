@@ -1,0 +1,136 @@
+@import url('https://fonts.googleapis.com/css2?family=Parkinsans&display=swap');
+@import "tailwindcss";
+
+/* Scale entire app to match 80% browser zoom */
+html {
+  font-size: 80%;
+}
+
+/* ── QA-360 — blue design tokens ─────────────────────────────── */
+:root {
+  /* Surfaces */
+  --surface:                   #f9f9fc;
+  --surface-container-lowest:  #ffffff;
+  --surface-container-low:     #f3f3f6;
+  --surface-container:         #eeeef0;
+  --surface-container-high:    #e8e8ea;
+
+  /* On-surface text */
+  --on-surface:         #1a1c1e;
+  --on-surface-variant: #424751;
+  --outline:            #727783;
+  --outline-variant:    #c2c6d3;
+
+  /* Inverse (dark panels) */
+  --inverse-surface:    #2f3133;
+  --inverse-on-surface: #f0f0f3;
+
+  /* Primary – Blue */
+  --primary:              #205dae;
+  --primary-dark:         #00458e;
+  --primary-hover:        #1a4f97;
+  --primary-muted:        #eaf1ff;
+  --primary-container:    #76a9ff;
+  --on-primary-container: #003c7d;
+
+  /* Secondary */
+  --secondary:              #4e6077;
+  --secondary-container:    #cfe1fd;
+  --on-secondary-container: #37485e;
+
+  /* Success accent — blue to match brand */
+  --accent-success: #205dae;
+
+  /* Error */
+  --error:              #ba1a1a;
+  --error-container:    #ffdad6;
+  --on-error-container: #93000a;
+}
+
+@theme inline {
+  /* Typography */
+  --font-parkinsans: "Parkinsans", sans-serif;
+  --font-sans:    "Parkinsans", sans-serif;
+  --font-heading: "Parkinsans", sans-serif;
+  --font-mono:    var(--font-jetbrains-mono);
+
+  /* Brand colors as Tailwind utilities */
+  --color-primary:             #205dae;
+  /* Alias for legacy references */
+  --font-manrope: "Parkinsans", sans-serif;
+  --color-primary-dark:         #00458e;
+  --color-primary-hover:        #1a4f97;
+  --color-primary-muted:        #eaf1ff;
+  --color-primary-container:    #76a9ff;
+  --color-on-primary-container: #003c7d;
+  --color-secondary:            #4e6077;
+  --color-secondary-container:  #cfe1fd;
+  --color-on-secondary:         #37485e;
+  --color-accent-success:       #205dae;
+  --color-surface:             #f9f9fc;
+  --color-surface-low:         #f3f3f6;
+  --color-on-surface:          #1a1c1e;
+  --color-on-surface-variant:  #424751;
+  --color-outline:             #727783;
+  --color-outline-variant:     #c2c6d3;
+  --color-inverse-surface:     #2f3133;
+  --color-inverse-on-surface:  #f0f0f3;
+  --color-error:               #ba1a1a;
+  --color-error-container:     #ffdad6;
+  --color-on-error-container:  #93000a;
+}
+
+body {
+  background: var(--surface);
+  color: var(--on-surface);
+  font-family: "Parkinsans", sans-serif;
+  font-optical-sizing: auto;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* All interactive elements use pointer cursor */
+button, [role="button"], a, label[for], select {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: "Parkinsans", sans-serif;
+  font-optical-sizing: auto;
+}
+
+/* ── Custom scrollbars ───────────────────────────────────────────────────── */
+.overflow-y-auto {
+  scrollbar-width: thin;
+  scrollbar-color: #bbcabf transparent;
+}
+
+.overflow-y-auto::-webkit-scrollbar { width: 5px; }
+.overflow-y-auto::-webkit-scrollbar-track { background: transparent; }
+.overflow-y-auto::-webkit-scrollbar-thumb {
+  background-color: #bbcabf;
+  border-radius: 9999px;
+}
+.overflow-y-auto::-webkit-scrollbar-thumb:hover { background-color: #6c7a71; }
+
+/* Code scrollbar */
+pre.overflow-x-auto {
+  scrollbar-width: thin;
+  scrollbar-color: #334155 transparent;
+}
+pre.overflow-x-auto::-webkit-scrollbar { height: 4px; }
+pre.overflow-x-auto::-webkit-scrollbar-thumb {
+  background-color: #334155;
+  border-radius: 9999px;
+}
+
+/* ── Surface-2 elevation shadow ─────────────────────────────────── */
+.shadow-emerald {
+  box-shadow:
+    0 10px 15px -3px rgba(32, 93, 174, 0.06),
+    0 4px 6px -2px rgba(0, 0, 0, 0.02);
+}
+
