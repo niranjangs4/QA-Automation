@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect, useRef } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import {
   Message,
   WorkflowStage,
@@ -9,19 +9,19 @@ import {
   TestPlatform,
   JiraConnection,
   OrgSettings,
+  WorkflowProgress,
+  AgentActivity,
 } from '@/lib/types'
-import {
-  getWelcomeMessages,
-  seedConversations,
-  DEFAULT_SETTINGS,
-} from '@/lib/chat-engine'
-import SettingsPanel from './SettingsPanel'
-import WorkflowPanel from '../workflow/WorkflowPanel'
 import Sidebar from './Sidebar'
 import MessageList from './MessageList'
 import MessageInput from './MessageInput'
 import IntegrationsPanel from './IntegrationsPanel'
+import ScriptLibraryPanel from './ScriptLibraryPanel'
 import { IntegrationKey } from '@/lib/integrations'
+import OrganizationPanel from '@/components/organization/OrganizationPanel'
+import { useOrganization } from '@/components/organization/OrganizationProvider'
+import PreferencesPanel from '@/components/preferences/PreferencesPanel'
+import { authHeaders, getStoredSession } from '@/lib/auth-api'
 
 interface ConvData {
   id: string
@@ -30,7 +30,35 @@ interface ConvData {
   preview: string
   messages: Message[]
   stage: WorkflowStage
-  engine: { testCount: number; testCases: TestCase[]; platform: TestPlatform }
+  workflowProgress?: WorkflowProgress
+  engine: {
+    testCount: number
+    testCases: TestCase[]
+    platform: TestPlatform
+    workflowId?: string | null
+    storyKey?: string | null
+    workspaceId?: string | null
+    projectId?: string | null
+    selectedTestCaseIds?: string[]
+    approvedFilePaths?: string[]
+  }
+}
+
+const DEFAULT_SETTINGS: OrgSettings = {
+  autoHeal: false,
+  reviewHealedScripts: true,
+  framework: 'playwright',
+  defaultPlatform: 'web',
+  defaultRepo: '',
+}
+
+function getWelcomeMessages(): Message[] {
+  return [{
+    id: `msg-welcome-${Date.now()}`,
+    role: 'assistant',
+    content: { type: 'text', text: 'Share a Jira story key to start the AI test workflow.' },
+    timestamp: new Date(),
+  }]
 }
 
 const ACTION_LABELS: Record<string, string> = {
@@ -52,15 +80,14 @@ function newConversation(id: string, defaultPlatform: TestPlatform): ConvData {
     preview: 'Start by providing a Jira story key',
     messages: getWelcomeMessages(),
     stage: 'awaiting_jira',
-    engine: { testCount: 3, testCases: [], platform: defaultPlatform },
+    workflowProgress: undefined,
+    engine: { testCount: 3, testCases: [], platform: defaultPlatform, selectedTestCaseIds: [], approvedFilePaths: [] },
   }
 }
 
 const CONN_KEY = 'qa360.connection'
 const SETTINGS_KEY = 'qa360.settings'
 const INTEGRATIONS_STATE_KEY = 'qa360.integrations'
-const BACKEND_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8001'
-
 type IntegrationConnectionMap = Partial<Record<IntegrationKey, {
   connected: boolean
   connectedAt: number
@@ -68,41 +95,33 @@ type IntegrationConnectionMap = Partial<Record<IntegrationKey, {
 }>>
 
 export default function ChatInterface() {
+  const {
+    activeOrganization,
+    activeWorkspace,
+    activeProject,
+  } = useOrganization()
   const router = useRouter()
+  const pathname = usePathname()
+  const activeScreen: 'chat' | 'integrations' | 'script-library' | 'organization' | 'preferences' = pathname.startsWith('/organization')
+    ? 'organization'
+    : pathname.startsWith('/preferences')
+    ? 'preferences'
+    : pathname.startsWith('/integrations')
+    ? 'integrations'
+    : pathname.startsWith('/scriptlibrary')
+      ? 'script-library'
+      : 'chat'
   const [connection, setConnection] = useState<JiraConnection | null>(null)
   const [settings, setSettings] = useState<OrgSettings>(DEFAULT_SETTINGS)
   const [integrationConnections, setIntegrationConnections] = useState<IntegrationConnectionMap>({})
-  const [showSettings, setShowSettings] = useState(false)
-  const [activeScreen, setActiveScreen] = useState<'chat' | 'workflow' | 'integrations'>('chat')
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
   const [hydrated, setHydrated] = useState(false)
 
   const [convs, setConvs] = useState<ConvData[]>([])
   const [activeId, setActiveId] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
+  const [processingAgents, setProcessingAgents] = useState<AgentActivity[]>([])
   const idRef = useRef(0)
-
-  // ── Hydrate from localStorage (connection + settings) ──────────────────────
-  // Client-only read after mount; a blank frame is shown until hydrated to
-  // avoid an SSR/client markup mismatch.
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    try {
-      const c = localStorage.getItem(CONN_KEY)
-      if (c) setConnection(JSON.parse(c))
-      const s = localStorage.getItem(SETTINGS_KEY)
-      if (s) setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(s) })
-      const i = localStorage.getItem(INTEGRATIONS_STATE_KEY)
-      if (i) setIntegrationConnections(JSON.parse(i))
-    } catch { /* ignore */ }
-    setHydrated(true)
-  }, [])
-  /* eslint-enable react-hooks/set-state-in-effect */
-
-  // ── Auto-open settings when not yet connected ────────────────────────────
-  useEffect(() => {
-    if (hydrated && !connection) setShowSettings(true)
-  }, [hydrated, connection])
 
   // ── Seed the first conversation once connected ─────────────────────────────
   useEffect(() => {
@@ -114,6 +133,62 @@ export default function ChatInterface() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection])
 
+  useEffect(() => {
+    const resetTenantState = () => {
+      setConvs([])
+      setActiveId('')
+      setProcessingAgents([])
+      setIntegrationConnections({})
+      setConnection(null)
+      sessionStorage.removeItem(CONN_KEY)
+      localStorage.removeItem(INTEGRATIONS_STATE_KEY)
+    }
+    window.addEventListener('qa360:tenant-changed', resetTenantState)
+    return () => window.removeEventListener('qa360:tenant-changed', resetTenantState)
+  }, [])
+
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect */
+    try {
+      const storedConnection = sessionStorage.getItem(CONN_KEY)
+      if (storedConnection) {
+        setConnection(JSON.parse(storedConnection) as JiraConnection)
+      }
+
+      const storedSettings = localStorage.getItem(SETTINGS_KEY)
+      if (storedSettings) {
+        setSettings((current) => ({ ...current, ...(JSON.parse(storedSettings) as Partial<OrgSettings>) }))
+      }
+
+      const storedIntegrations = localStorage.getItem(INTEGRATIONS_STATE_KEY)
+      if (storedIntegrations) {
+        setIntegrationConnections(JSON.parse(storedIntegrations) as IntegrationConnectionMap)
+      }
+    } catch {
+      // Ignore malformed client cache and fall back to defaults.
+    } finally {
+      setHydrated(true)
+    }
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [])
+
+  useEffect(() => {
+    const resetScopeState = () => {
+      setIsProcessing(false)
+      setProcessingAgents([])
+      if (!connection) {
+        setConvs([])
+        setActiveId('')
+        return
+      }
+      const first = newConversation(`conv-${++idRef.current}`, settings.defaultPlatform)
+      setConvs([first])
+      setActiveId(first.id)
+    }
+    window.addEventListener('qa360:scope-changed', resetScopeState)
+    return () => window.removeEventListener('qa360:scope-changed', resetScopeState)
+  }, [connection, settings.defaultPlatform])
+
   const active = convs.find((c) => c.id === activeId)
 
   const patchActive = useCallback(
@@ -124,10 +199,12 @@ export default function ChatInterface() {
   )
 
   // ── Core turn runner ───────────────────────────────────────────────────────
+  /* eslint-disable react-hooks/immutability, react-hooks/exhaustive-deps */
   const runTurn = useCallback(
-    async (text: string, engineOverride?: Partial<ConvData['engine']>) => {
+    async (text: string, engineOverride?: Partial<ConvData['engine']>, workflowAction?: string) => {
       if (isProcessing || !active) return
       setIsProcessing(true)
+      setProcessingAgents(agentsForStage(active.stage, text))
 
       const userMsg: Message = {
         id: `msg-user-${++idRef.current}-${Date.now()}`,
@@ -135,13 +212,28 @@ export default function ChatInterface() {
         content: { type: 'text', text },
         timestamp: new Date(),
       }
+      const isScriptRewriteTurn =
+        active.stage === 'reviewing_script' &&
+        !/approve the script and run all tests|approve & execute|approve/i.test(text.trim())
+      const progressMsg: Message | null = isScriptRewriteTurn
+        ? {
+            id: `msg-progress-${++idRef.current}-${Date.now()}`,
+            role: 'assistant',
+            content: {
+              type: 'workflow_status',
+              statusState: 'loading',
+              statusText: 'Rewriting script with AI based on your latest instructions…',
+            },
+            timestamp: new Date(),
+          }
+        : null
 
       // Append user message + derive title/preview
       const engineNow = { ...active.engine, ...engineOverride }
       patchActive((c) => ({
         ...c,
         engine: engineNow,
-        messages: [...c.messages, userMsg],
+        messages: progressMsg ? [...c.messages, userMsg, progressMsg] : [...c.messages, userMsg],
         title: c.title === 'New Conversation' ? deriveTitle(text) : c.title,
         timestamp: Date.now(),
       }))
@@ -151,10 +243,24 @@ export default function ChatInterface() {
       const result = await runBackendTurn(text, active.stage, {
         ...engineNow,
         settings,
-      })
+      }, connection, workflowAction)
 
       // Stream-flag assistant text messages
-      const incoming = result.messages.map((m) =>
+      const progressMessages: Message[] = result.workflowProgress ? [
+        {
+          id: `msg-activity-${++idRef.current}-${Date.now()}`,
+          role: 'assistant',
+          content: { type: 'agent_activity', agents: agentsFromProgress(result.workflowProgress) },
+          timestamp: new Date(),
+        },
+        {
+          id: `msg-workflow-${++idRef.current}-${Date.now()}`,
+          role: 'assistant',
+          content: { type: 'workflow_progress', workflowProgress: result.workflowProgress },
+          timestamp: new Date(),
+        },
+      ] : []
+      const incoming = [...progressMessages, ...result.messages].map((m) =>
         m.content.type === 'text'
           ? { ...m, content: { ...m.content, streaming: true } }
           : m
@@ -162,35 +268,49 @@ export default function ChatInterface() {
 
       patchActive((c) => {
         const merged = { ...c.engine, ...engineNow, ...(result.patch ?? {}) }
-        const msgs = [...c.messages, ...incoming]
+        const msgs = [
+          ...c.messages.filter((msg) => !(progressMsg && msg.id === progressMsg.id)),
+          ...incoming,
+        ]
         const lastText = [...incoming].reverse().find((m) => m.content.type === 'text')?.content.text
         return {
           ...c,
           engine: merged,
           stage: result.nextStage,
+          workflowProgress: result.workflowProgress ?? c.workflowProgress,
           messages: msgs,
           preview: lastText ? stripMd(lastText).slice(0, 60) : c.preview,
         }
       })
 
       setIsProcessing(false)
+      setProcessingAgents([])
     },
-    [isProcessing, active, settings, patchActive]
+	[isProcessing, active, settings, patchActive, connection, activeOrganization, activeWorkspace, activeProject]
   )
+  /* eslint-enable react-hooks/immutability, react-hooks/exhaustive-deps */
 
   async function runBackendTurn(
     userText: string,
     stage: WorkflowStage,
-    engineState: { testCount: number; testCases: TestCase[]; platform: TestPlatform; settings: OrgSettings }
-  ): Promise<{ messages: Message[]; nextStage: WorkflowStage; patch?: Partial<ConvData['engine']> }> {
+	engineState: { testCount: number; testCases: TestCase[]; platform: TestPlatform; settings: OrgSettings },
+	jiraConnection: JiraConnection | null,
+    workflowAction?: string
+  ): Promise<{ messages: Message[]; nextStage: WorkflowStage; patch?: Partial<ConvData['engine']>; workflowProgress?: WorkflowProgress }> {
     try {
-      const res = await fetch(`${BACKEND_BASE_URL}/agent/turn`, {
+      const res = await fetch(`/api/agent/turn`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders(activeOrganization?.tenant_id) },
         body: JSON.stringify({
           user_text: userText,
           stage,
           engine: engineState,
+		  jira: jiraConnection ? { base_url: jiraConnection.baseUrl, email: jiraConnection.email, api_token: jiraConnection.apiToken, project_key: jiraConnection.projectKey } : null,
+          workflow_action: workflowAction,
+          tenant_id: activeOrganization?.tenant_id,
+          organization_id: activeOrganization?.id,
+          workspace_id: activeWorkspace?.id,
+          project_id: activeProject?.id,
         }),
       })
 
@@ -202,6 +322,7 @@ export default function ChatInterface() {
         messages?: Array<Message & { timestamp?: string }>
         nextStage: WorkflowStage
         patch?: Partial<ConvData['engine']>
+        workflowProgress?: WorkflowProgress
       }
 
       const normalizedMessages: Message[] = (data.messages ?? []).map((m, idx) => ({
@@ -214,6 +335,7 @@ export default function ChatInterface() {
         messages: normalizedMessages,
         nextStage: data.nextStage,
         patch: data.patch,
+        workflowProgress: data.workflowProgress,
       }
     } catch {
       return {
@@ -223,7 +345,7 @@ export default function ChatInterface() {
             role: 'assistant',
             content: {
               type: 'text',
-              text: 'Unable to reach backend agent. Ensure backend_ai is running and try again.',
+              text: 'Unable to reach the platform backend. Ensure the AI-native backend is running and try again.',
             },
             timestamp: new Date(),
           },
@@ -256,6 +378,11 @@ export default function ChatInterface() {
           break
         }
         default: {
+          if (action.startsWith('workflow:')) {
+            const workflowAction = action.slice('workflow:'.length)
+            runTurn(`Apply workflow action: ${workflowAction.replace(/_/g, ' ')}.`, undefined, workflowAction)
+            break
+          }
           const label = ACTION_LABELS[action]
           if (label) runTurn(label)
         }
@@ -268,27 +395,12 @@ export default function ChatInterface() {
     const conv = newConversation(`conv-${++idRef.current}`, settings.defaultPlatform)
     setConvs((prev) => [conv, ...prev])
     setActiveId(conv.id)
-    setActiveScreen('chat')
+    router.push('/chat')
   }
 
   function handleConnect(conn: JiraConnection) {
     setConnection(conn)
-    try { localStorage.setItem(CONN_KEY, JSON.stringify(conn)) } catch { /* ignore */ }
-  }
-
-  function handleDisconnect() {
-    setConnection(null)
-    setConvs([])
-    setActiveId('')
-    setShowSettings(false)
-    try { localStorage.removeItem(CONN_KEY) } catch { /* ignore */ }
-  }
-
-  function handleSettingsChange(s: OrgSettings) {
-    // keep the toggles mutually consistent
-    const next = s.autoHeal ? { ...s, reviewHealedScripts: false } : s
-    setSettings(next)
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+	try { sessionStorage.setItem(CONN_KEY, JSON.stringify(conn)) } catch { /* ignore */ }
   }
 
   function handleIntegrationConnect(integrationKey: IntegrationKey, values: Record<string, string>) {
@@ -309,6 +421,7 @@ export default function ChatInterface() {
       const jiraConn: JiraConnection = {
         baseUrl: (values.baseUrl ?? '').replace(/\/$/, ''),
         email: values.email ?? '',
+		apiToken: values.token ?? '',
         projectKey: (values.projectKey ?? settings.defaultRepo.split('/').pop() ?? 'PROJ').toUpperCase(),
         connected: true,
       }
@@ -325,66 +438,65 @@ export default function ChatInterface() {
 
     if (integrationKey === 'jira') {
       setConnection(null)
-      try { localStorage.removeItem(CONN_KEY) } catch { /* ignore */ }
+	  try { sessionStorage.removeItem(CONN_KEY) } catch { /* ignore */ }
     }
   }
 
   // ── Render ───────────────────────────────────────────────────────────────────
   if (!hydrated) return <div style={{ height: '100vh', background: 'var(--surface)' }} />
 
-  const sidebarConvs = connection ? [
-    ...convs.map((c) => ({ id: c.id, title: c.title, timestamp: new Date(c.timestamp), preview: c.preview })),
-    ...seedConversations(),
-  ] : []
+  const canOpenOrganization = ['super_admin', 'company_admin'].includes(getStoredSession()?.user.roles[0] || '')
+
+  const sidebarConvs = connection
+    ? convs.map((c) => ({ id: c.id, title: c.title, timestamp: new Date(c.timestamp), preview: c.preview }))
+    : []
 
   return (
-    <div className="flex h-screen overflow-hidden" style={{ background: '#f4f7fb' }}>
+    <div className="flex h-screen overflow-hidden pt-12" style={{ background: 'radial-gradient(circle at 90% 0%,rgba(140,118,232,.12),transparent 30rem),radial-gradient(circle at 10% 100%,rgba(246,216,150,.16),transparent 26rem),#f4f6fb' }}>
       <Sidebar
         conversations={sidebarConvs}
         activeId={activeId}
         activeScreen={activeScreen}
         collapsed={isSidebarCollapsed}
-        userEmail={connection?.email ?? ''}
+        canOpenOrganization={canOpenOrganization}
         onNew={handleNewChat}
         onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
-        onSelect={(id) => { setActiveId(id); setActiveScreen('chat') }}
-        onOpenSettings={() => setShowSettings(true)}
-        onOpenWorkflow={() => setActiveScreen('workflow')}
-        onOpenIntegrations={() => setActiveScreen('integrations')}
-        onGoHome={() => router.push('/landingpage')}
+        onSelect={(id) => { setActiveId(id); router.push('/chat') }}
+        onOpenScriptLibrary={() => router.push('/scriptlibrary')}
+        onOpenIntegrations={() => router.push('/integrations')}
+        onOpenOrganization={() => router.push('/organization')}
+        onGoHome={() => router.push('/')}
       />
 
       <div className="flex flex-col flex-1 overflow-hidden">
-        {activeScreen === 'workflow' ? (
-          <WorkflowPanel connection={connection} onClose={() => setActiveScreen('chat')} />
+        {activeScreen === 'organization' ? (
+          <OrganizationPanel />
+        ) : activeScreen === 'preferences' ? (
+          <PreferencesPanel />
+        ) : activeScreen === 'script-library' ? (
+          <ScriptLibraryPanel jiraConnection={connection} />
         ) : activeScreen === 'integrations' ? (
           <IntegrationsPanel
             connectedMap={integrationConnections}
             onConnect={handleIntegrationConnect}
             onDisconnect={handleIntegrationDisconnect}
+            connection={connection}
+            sidebarCollapsed={isSidebarCollapsed}
+            onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
           />
         ) : (
           <ChatScreen
             connection={connection}
             active={active}
             isProcessing={isProcessing}
-            onOpenSettings={() => setShowSettings(true)}
+            processingAgents={processingAgents}
+            onOpenIntegrations={() => router.push('/integrations')}
             onAction={handleAction}
             onSend={(t) => runTurn(t)}
           />
         )}
       </div>
 
-      {showSettings && (
-        <SettingsPanel
-          settings={settings}
-          connection={connection}
-          onChange={handleSettingsChange}
-          onClose={() => setShowSettings(false)}
-          onDisconnect={handleDisconnect}
-          onConnect={handleConnect}
-        />
-      )}
     </div>
   )
 }
@@ -395,13 +507,79 @@ interface ChatScreenProps {
   connection: JiraConnection | null
   active: ConvData | undefined
   isProcessing: boolean
-  onOpenSettings: () => void
+  processingAgents: AgentActivity[]
+  onOpenIntegrations: () => void
   onAction: (action: string, payload?: unknown) => void
   onSend: (text: string) => void
 }
 
-function ChatScreen({ connection, active, isProcessing, onOpenSettings, onAction, onSend }: ChatScreenProps) {
-  const stageLabel = active?.stage?.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) ?? (connection ? 'Ready' : 'Connect Jira in Settings')
+function agentsForStage(stage: WorkflowStage, instruction: string): AgentActivity[] {
+  if (stage === 'reviewing_tests') {
+    return [
+      { key: 'review', label: 'Review', detail: 'Validating selected test cases', state: 'working' },
+      { key: 'xray', label: 'Jira', detail: 'Preparing approved test cases for Jira', state: 'idle' },
+      { key: 'script-gen', label: 'Automation', detail: 'Waiting for the review gate', state: 'idle' },
+    ]
+  }
+  if (stage === 'reviewing_script') {
+    const revising = !/approve the script and run all tests|approve & execute|approve/i.test(instruction)
+    return revising
+      ? [{ key: 'script-gen', label: 'Automation', detail: 'Applying your requested script changes', state: 'working' }]
+      : [
+          { key: 'review', label: 'Review', detail: 'Validating approved automation files', state: 'working' },
+          { key: 'execution', label: 'Execution', detail: 'Waiting for code validation', state: 'idle' },
+          { key: 'reporting', label: 'Reporting', detail: 'Waiting for execution evidence', state: 'idle' },
+        ]
+  }
+  return [
+    { key: 'jira', label: 'Jira', detail: 'Fetching the selected issue details', state: 'working' },
+    { key: 'requirements', label: 'Requirement', detail: 'Waiting to build requirement context', state: 'idle' },
+    { key: 'test-gen', label: 'Test Generator', detail: 'Waiting for requirement analysis', state: 'idle' },
+  ]
+}
+
+function agentsFromProgress(progress: WorkflowProgress): AgentActivity[] {
+  return progress.steps
+    .filter((step) => step.status === 'completed' || step.status === 'current' || step.status === 'failed')
+    .slice(-4)
+    .map((step) => {
+      const title = step.title.toLowerCase()
+      const key: AgentActivity['key'] = title.includes('jira') || title.includes('issue')
+        ? 'jira'
+        : title.includes('requirement')
+          ? 'requirements'
+          : title.includes('testcase') || title.includes('test generator')
+            ? 'test-gen'
+            : title.includes('automation')
+              ? 'script-gen'
+              : title.includes('review')
+                ? 'review'
+                : title.includes('execut')
+                  ? 'execution'
+                  : title.includes('commit') || title.includes('push')
+                    ? 'git'
+                    : title.includes('report') || title.includes('result')
+                      ? 'reporting'
+                      : 'conversation'
+      return {
+        key,
+        label: step.title,
+        detail: step.status === 'completed' ? 'Completed successfully' : step.status === 'failed' ? 'Action failed' : 'In progress',
+        state: step.status === 'completed' ? 'done' : step.status === 'failed' ? 'error' : 'working',
+      }
+    })
+}
+
+function ChatScreen({
+  connection,
+  active,
+  isProcessing,
+  processingAgents,
+  onOpenIntegrations,
+  onAction,
+  onSend,
+}: ChatScreenProps) {
+  const stageLabel = active?.stage?.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) ?? (connection ? 'Ready' : 'Connect Jira in Integrations')
 
   return (
     <>
@@ -417,7 +595,6 @@ function ChatScreen({ connection, active, isProcessing, onOpenSettings, onAction
             </p>
           </div>
         </div>
-        {active && <StageDots stage={active.stage} />}
         {/* Share button */}
         <button
           className="w-8 h-8 flex items-center justify-center rounded-lg transition-colors"
@@ -433,16 +610,47 @@ function ChatScreen({ connection, active, isProcessing, onOpenSettings, onAction
       </header>
 
       {!connection ? (
-        <NotConnectedPlaceholder onOpenSettings={onOpenSettings} />
+        <NotConnectedPlaceholder onOpenIntegrations={onOpenIntegrations} />
       ) : active ? (
         <>
-          <MessageList messages={active.messages} isProcessing={isProcessing} onAction={onAction} />
+          <MessageList messages={active.messages} isProcessing={isProcessing} processingAgents={processingAgents} onAction={onAction} />
           <MessageInput onSend={onSend} disabled={isProcessing} projectKey={connection.projectKey} />
         </>
       ) : (
         <div className="flex-1" style={{ background: 'var(--surface)' }} />
       )}
     </>
+  )
+}
+
+function WorkflowRail({ progress }: { progress: WorkflowProgress }) {
+  const steps = progress.steps || []
+  return (
+    <div className="hidden min-w-[420px] items-center gap-3 xl:flex">
+      <div className="flex-1">
+        <div className="relative h-1 rounded-full bg-[#e5eaf3]">
+          <div
+            className={`absolute left-0 top-0 h-1 rounded-full transition-all ${progress.percent >= 100 ? 'bg-[#22a06b]' : 'bg-[#205dae]'}`}
+            style={{ width: `${Math.max(4, Math.min(progress.percent, 100))}%` }}
+          />
+        </div>
+        <div className="mt-2 flex items-start justify-between gap-3">
+          {steps.map((step, index) => {
+            const done = step.status === 'completed'
+            const current = step.status === 'current'
+            return (
+              <div key={`${step.id}-${index}`} className="min-w-0 flex-1 text-center">
+                <div className={`mx-auto grid size-6 place-items-center rounded-full border text-[11px] font-bold transition-all ${done ? 'border-[#22a06b] bg-[#22a06b] text-white' : current ? 'border-[#205dae] bg-white text-[#205dae]' : 'border-[#cdd5e3] bg-white text-[#98a2b3]'}`}>
+                  {done ? '✓' : index + 1}
+                </div>
+                <p className={`mt-1 truncate text-[11px] font-semibold ${done || current ? 'text-[#205dae]' : 'text-[#98a2b3]'}`}>{step.title}</p>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+      <div className={`w-14 text-right text-lg font-bold ${progress.percent >= 100 ? 'text-[#22a06b]' : 'text-[#205dae]'}`}>{progress.percent}%</div>
+    </div>
   )
 }
 
@@ -477,7 +685,7 @@ function StageDots({ stage }: { stage: WorkflowStage }) {
   )
 }
 
-function NotConnectedPlaceholder({ onOpenSettings }: { onOpenSettings: () => void }) {
+function NotConnectedPlaceholder({ onOpenIntegrations }: { onOpenIntegrations: () => void }) {
   return (
     <div className="flex-1 flex flex-col items-center justify-center gap-4" style={{ background: 'var(--surface)' }}>
       <div className="w-12 h-12 rounded-full flex items-center justify-center" style={{ background: 'var(--primary-muted, #d1fae5)' }}>
@@ -487,18 +695,18 @@ function NotConnectedPlaceholder({ onOpenSettings }: { onOpenSettings: () => voi
       </div>
       <div className="text-center">
         <h2 className="text-sm font-semibold mb-1" style={{ color: 'var(--on-surface)', fontFamily: 'var(--font-parkinsans, Parkinsans, sans-serif)' }}>No Jira Connection</h2>
-        <p className="text-xs" style={{ color: 'var(--outline)' }}>Connect your Jira instance to start generating tests.</p>
+        <p className="text-xs" style={{ color: 'var(--outline)' }}>Connect your Jira instance in Integrations to start generating tests.</p>
       </div>
       <button
-        onClick={onOpenSettings}
+        onClick={onOpenIntegrations}
         className="flex items-center gap-2 px-4 py-2 text-white text-sm font-medium rounded"
         style={{ background: 'var(--primary)' }}
       >
         <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          <circle cx="12" cy="12" r="3" strokeLinecap="round" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v3m0 12v3M3 12h3m12 0h3m-3.88-5.12-2.12 2.12M8 8 5.88 5.88m10.24 10.24-2.12-2.12M8 16l-2.12 2.12" />
         </svg>
-        Open Settings
+        Open Integrations
       </button>
     </div>
   )

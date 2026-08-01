@@ -8,14 +8,14 @@ export default defineConfig({
   // Use the workspace root so relative paths work for generated specs
   testDir: '.',
 
-  // Single worker to keep execution sequential for headed runs
+  // Single worker to keep streamed execution sequential
   workers: 1,
 
   // Keep test artefacts inside the workspace
   outputDir: 'test-results',
 
   use: {
-    headless: false,
+    headless: true,
     // 30s per action before considered hung
     actionTimeout: 30_000,
   },

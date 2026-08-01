@@ -2,50 +2,75 @@
 
 import { useState } from 'react'
 import { JiraConnection } from '@/lib/types'
+import { useToast } from '@/components/ui/ToastProvider'
 
 interface Props {
   onConnect: (conn: JiraConnection) => void
 }
 
 export default function ConnectScreen({ onConnect }: Props) {
+  const toast = useToast()
   const [baseUrl, setBaseUrl] = useState('')
   const [email, setEmail] = useState('')
   const [token, setToken] = useState('')
   const [projectKey, setProjectKey] = useState('')
   const [connecting, setConnecting] = useState(false)
-  const [error, setError] = useState('')
 
   const valid = baseUrl.trim() && email.trim() && token.trim() && projectKey.trim()
 
   async function handleConnect() {
     if (!valid || connecting) return
-    setError('')
     setConnecting(true)
-    await new Promise((r) => setTimeout(r, 900))
-    // Demo: any non-empty token "connects". The token is never persisted.
     if (token.trim().length < 6) {
-      setError('That API token looks too short. Please paste a valid Jira API token.')
+      const message = 'That API token looks too short. Please paste a valid Jira API token.'
+      toast.warning({ title: 'Check your API token', message })
       setConnecting(false)
       return
     }
+	try {
+	  const response = await fetch('/api/v1/templates/connectors/test-connection', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+		  provider: 'jira',
+		  jira: {
+			base_url: baseUrl.trim(),
+			email: email.trim(),
+			api_token: token.trim(),
+			project_key: projectKey.trim().toUpperCase(),
+		  },
+		}),
+	  })
+	  if (!response.ok) {
+		const result = await response.json().catch(() => ({}))
+		throw new Error(result.error || 'Unable to verify Jira connection.')
+	  }
+	} catch (error) {
+	  const message = error instanceof Error ? error.message : 'Unable to verify Jira connection.'
+	  toast.error({ title: 'Connection failed', message })
+	  setConnecting(false)
+	  return
+	}
     setConnecting(false)
+    toast.success({ title: 'Jira connected', message: `Project ${projectKey.trim().toUpperCase()} is ready to use.` })
     onConnect({
       baseUrl: baseUrl.trim().replace(/\/$/, ''),
       email: email.trim(),
+		apiToken: token.trim(),
       projectKey: projectKey.trim().toUpperCase(),
       connected: true,
     })
   }
 
   return (
-    <div className="flex h-screen items-center justify-center px-4" style={{ background: 'var(--surface)' }}>
+    <div className="flex h-screen items-center justify-center px-4" style={{ background: 'radial-gradient(circle at 18% 16%,rgba(246,216,150,.35),transparent 25rem),radial-gradient(circle at 82% 12%,rgba(140,118,232,.23),transparent 28rem),linear-gradient(145deg,#f7f9fe,#f2f0fb)' }}>
       <div
         className="w-full max-w-md shadow-emerald overflow-hidden"
-        style={{ background: 'var(--surface-container-lowest, #fff)', border: '1px solid var(--outline-variant)', borderRadius: '0.75rem' }}
+        style={{ background: 'rgba(255,255,255,.92)', border: '1px solid #dfe5ee', borderRadius: '1.25rem', boxShadow: '0 24px 60px rgba(50,71,112,.13)', backdropFilter: 'blur(14px)' }}
       >
         {/* Branding header */}
         <div className="px-6 pt-7 pb-5 text-center" style={{ borderBottom: '1px solid var(--surface-container-low, #eff4ff)' }}>
-          <div className="w-12 h-12 rounded-xl flex items-center justify-center mx-auto mb-3" style={{ background: 'var(--primary)' }}>
+          <div className="w-12 h-12 rounded-2xl flex items-center justify-center mx-auto mb-3" style={{ background: 'linear-gradient(145deg,#205dae,#795fdf)', boxShadow: '0 10px 22px rgba(72,82,190,.25)' }}>
             <svg className="w-6 h-6 text-white" viewBox="0 0 24 24" fill="currentColor">
               <path d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18" />
             </svg>
@@ -68,21 +93,15 @@ export default function ConnectScreen({ onConnect }: Props) {
             onChange={setToken}
             placeholder="••••••••••••••••"
             type="password"
-            hint="Stored only in this browser session and never sent anywhere in this demo."
+			hint="Stored only in this browser session and sent only to verify Jira requests."
           />
           <Field label="Project Key" value={projectKey} onChange={setProjectKey} placeholder="PROJ" mono />
-
-          {error && (
-            <div className="text-xs px-3 py-2 rounded" style={{ background: 'var(--error-container, #ffdad6)', color: 'var(--on-error-container, #93000a)' }}>
-              {error}
-            </div>
-          )}
 
           <button
             onClick={handleConnect}
             disabled={!valid || connecting}
             className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-white text-sm font-medium rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{ background: 'var(--primary)', borderRadius: '0.375rem' }}
+            style={{ background: 'linear-gradient(110deg,#205dae,#7459dd)', borderRadius: '0.75rem', boxShadow: '0 8px 18px rgba(72,82,190,.2)' }}
             onMouseEnter={(e) => { if (valid && !connecting) e.currentTarget.style.background = 'var(--primary-hover, #1a4f97)' }}
             onMouseLeave={(e) => (e.currentTarget.style.background = 'var(--primary)')}
           >

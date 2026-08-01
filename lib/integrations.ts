@@ -36,7 +36,7 @@ export const INTEGRATIONS: IntegrationDefinition[] = [
       { key: 'email', label: 'Email ID', type: 'email', required: true, placeholder: 'you@company.com' },
       { key: 'baseUrl', label: 'Jira URL', type: 'url', required: true, placeholder: 'https://your-company.atlassian.net' },
       { key: 'token', label: 'API Token', type: 'password', required: true, placeholder: '••••••••••••••••', minLength: 8 },
-      { key: 'projectKey', label: 'Project Key', type: 'text', required: false, placeholder: 'PROJ' },
+	  { key: 'projectKey', label: 'Project Key', type: 'text', required: true, placeholder: 'PROJ' },
     ],
   },
   {

@@ -145,7 +145,7 @@ function Evidence({ evidence }: { evidence: ExecutionEvidence }) {
           <div className="flex gap-2 flex-wrap">
             {evidence.screenshots.map((s, i) => (
               <div key={i} className="w-36 rounded overflow-hidden" style={{ border: '1px solid var(--outline-variant)', background: '#fff' }}>
-                {/* Mock browser frame */}
+                {/* Browser frame */}
                 <div className="flex items-center gap-1 px-1.5 py-1" style={{ background: 'var(--surface-container-high, #dce9ff)' }}>
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#f87171' }} />
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#fbbf24' }} />
