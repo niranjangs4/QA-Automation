@@ -13,6 +13,7 @@ export type MessageContentType =
   | 'repo_select'
   | 'publish_summary'
   | 'workflow_status'
+  | 'workflow_progress'
   | 'agent_activity'
 
 export interface JiraStory {
@@ -28,6 +29,7 @@ export interface JiraStory {
 
 export interface TestCase {
   id: string
+  rowVersion?: number
   title: string
   description: string
   steps: string[]
@@ -37,6 +39,7 @@ export interface TestCase {
   existing?: boolean
   /** Selected by the user for automation */
   selected?: boolean
+  jiraKey?: string | null
 }
 
 export type TestPlatform = 'web' | 'desktop' | 'mobile-android' | 'mobile-ios'
@@ -55,9 +58,9 @@ export interface AutomationScript {
 export type ExecutionStatus = 'passed' | 'failed' | 'healing' | 'healed' | 'skipped'
 
 export interface ExecutionEvidence {
-  /** Captioned mock screenshots rendered as browser frames */
+  /** Captioned screenshots rendered as browser frames */
   screenshots?: { label: string; caption: string }[]
-  /** Mock video clip metadata */
+  /** Video clip metadata */
   video?: { label: string; durationSec: number }
   /** Raw execution log lines */
   logs?: { level: 'info' | 'warn' | 'error' | 'pass'; line: string }[]
@@ -131,6 +134,7 @@ export interface MessageContent {
   publishSummary?: PublishSummary
   statusText?: string
   statusState?: 'loading' | 'success' | 'error'
+  workflowProgress?: WorkflowProgress
   agents?: AgentActivity[]
   /** Marks an assistant text message that should stream in token-by-token */
   streaming?: boolean
@@ -143,6 +147,24 @@ export interface Message {
   timestamp: Date
 }
 
+export interface WorkflowProgressStep {
+  id: string
+  title: string
+  status: 'completed' | 'current' | 'blocked' | 'pending' | 'failed'
+  enabled?: boolean
+  summary?: Record<string, unknown>
+}
+
+export interface WorkflowProgress {
+  workflowId?: string | null
+  currentStep?: string | null
+  currentState?: string | null
+  workflowVersion?: number
+  nextPermittedActions?: string[]
+  percent: number
+  steps: WorkflowProgressStep[]
+}
+
 export interface Conversation {
   id: string
   title: string
@@ -151,11 +173,13 @@ export interface Conversation {
   /** Full message history for this conversation (persisted) */
   messages?: Message[]
   stage?: WorkflowStage
+  workflowProgress?: WorkflowProgress
 }
 
 export interface JiraConnection {
   baseUrl: string
   email: string
+	apiToken: string
   projectKey: string
   connected: boolean
 }

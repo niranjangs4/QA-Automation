@@ -2,6 +2,7 @@
 
 import { AutomationScript, TestPlatform } from '@/lib/types'
 import { useState } from 'react'
+import LightCodeViewer from '@/components/code/LightCodeViewer'
 
 interface Props {
   text?: string
@@ -75,7 +76,7 @@ export default function ScriptCard({ text, script, scripts, interactive = true, 
         <div className="flex gap-1 px-3 pt-3 overflow-x-auto">
           {list.map((s, i) => (
             <button
-              key={s.testCaseId}
+              key={`${s.testCaseId}-${s.testCaseTitle}-${i}`}
               onClick={() => setActive(i)}
               className="text-xs px-2.5 py-1 rounded-t font-medium flex-shrink-0 transition-colors"
               style={{
@@ -92,11 +93,9 @@ export default function ScriptCard({ text, script, scripts, interactive = true, 
 
       {/* Code block */}
       <div className="relative" style={{ paddingLeft: list.length > 1 ? '0.75rem' : 0, paddingRight: list.length > 1 ? '0.75rem' : 0 }}>
-        <div className="flex items-center justify-between px-4 py-2" style={{ background: '#1a2d3e' }}>
-          <span className="text-xs" style={{ color: 'rgba(234,241,255,0.5)', fontFamily: 'var(--font-jetbrains-mono, monospace)' }}>{current.testCaseId}.spec.ts — {current.testCaseTitle}</span>
-          <button onClick={handleCopy} className="flex items-center gap-1.5 text-xs transition-colors" style={{ color: 'rgba(234,241,255,0.45)', fontFamily: 'var(--font-jetbrains-mono, monospace)' }}
-            onMouseEnter={(e) => (e.currentTarget.style.color = 'rgba(234,241,255,0.9)')}
-            onMouseLeave={(e) => (e.currentTarget.style.color = 'rgba(234,241,255,0.45)')}>
+        <div className="flex items-center justify-between border-b border-[#d0d7de] bg-[#f6f8fa] px-4 py-2">
+          <span className="text-xs font-mono text-[#57606a]">{current.testCaseId}.spec.ts — {current.testCaseTitle}</span>
+          <button onClick={handleCopy} className="flex items-center gap-1.5 text-xs font-mono text-[#57606a] transition-colors hover:text-[#0969da]">
             {copied ? (
               <>
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
@@ -110,9 +109,7 @@ export default function ScriptCard({ text, script, scripts, interactive = true, 
             )}
           </button>
         </div>
-        <pre className="overflow-x-auto text-xs leading-relaxed max-h-64" style={{ background: '#1a1c1e', color: '#e6edf5', fontFamily: 'var(--font-jetbrains-mono, monospace)', padding: '1rem' }}>
-          <code>{current.code}</code>
-        </pre>
+        <LightCodeViewer code={current.code} language="playwright-typescript" maxHeight="16rem" />
       </div>
 
       {/* Actions */}

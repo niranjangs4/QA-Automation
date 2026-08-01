@@ -41,8 +41,18 @@ yarn-error.log*
 
 # playwright generated execution temps
 tests/.qa360_exec_tmp/
+.qa-executions/
+test-results/
+playwright-report/
 next-env.d.ts
 
 
 .venv/
+__pycache__/*
+*.py[cod]
 .vscode/
+
+.github/agents/
+
+test-results/
+.agents/

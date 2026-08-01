@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import Image from 'next/image'
 import ShaderBackground from '@/components/ShaderBackground'
 import { LANDING_INTEGRATIONS } from '@/lib/integrations'
 
@@ -21,7 +22,7 @@ function useReveal(threshold = 0.1, rootMargin = '0px 0px -60px 0px') {
   return { ref, visible }
 }
 
-const HERO_VIDEO = '/Clouds_drifting_across_blue_sky.mp4'
+const HERO_IMAGE = '/cloud_hero.png'
 
 interface Props { onLaunch: () => void }
 
@@ -146,8 +147,8 @@ export default function LandingPage({ onLaunch }: Props) {
 
   return (
     <div
-      className="h-screen overflow-y-auto overflow-x-hidden"
-      style={{ background: '#f9f9fc', color: '#1a1c1e' }}
+      className="landing-dashboard h-screen overflow-y-auto overflow-x-hidden"
+      style={{ color: '#1a1c1e' }}
       onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}
     >
       {/* Global keyframes */}
@@ -296,30 +297,28 @@ function Nav({ scrolled, onLaunch }: { scrolled: boolean; onLaunch: () => void }
 
 /* ── Hero ───────────────────────────────────────────────────────────────── */
 function Hero({ onLaunch }: { onLaunch: () => void }) {
-  const videoRef = useRef<HTMLVideoElement>(null)
-  useEffect(() => {
-    if (videoRef.current) videoRef.current.playbackRate = 0.5
-  }, [])
   return (
     <section
-      className="relative px-6 sm:px-8 pt-32 pb-24 flex flex-col items-center text-center overflow-hidden"
+      className="relative px-6 sm:px-8 pt-32 pb-24 flex flex-col items-center text-center overflow-hidden min-h-[78vh]"
     >
-      {/* Video background */}
-      <video
-        ref={videoRef}
-        src={HERO_VIDEO}
-        autoPlay
-        muted
-        loop
-        playsInline
-        className="absolute inset-0 w-full h-full object-cover"
-        style={{ transform: 'scale(1.4)', transformOrigin: 'center center' }}
+      {/* Static hero image — avoids SSR/client attribute mismatch from <video autoPlay> */}
+      <Image
+        src={HERO_IMAGE}
+        alt=""
+        fill
+        priority
+        sizes="100vw"
+        className="object-cover object-center"
+        style={{ zIndex: 0 }}
       />
-      {/* Gradient overlay */}
-      <div className="absolute inset-0" style={{ background: 'linear-gradient(rgba(255,255,255,0.20), rgba(249,249,252,0.50))' }} />
+      <div
+        className="absolute inset-0"
+        style={{
+          zIndex: 1,
+          background: 'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(249,249,252,0.55) 70%, rgba(249,249,252,0.92) 100%)',
+        }}
+      />
       <div className="relative z-10 max-w-4xl py-12">
-        
-
         <h1
           className="text-4xl sm:text-5xl lg:text-6xl font-bold mb-6 tracking-tight"
           style={{ color: '#1a1c1e', fontFamily: '"Parkinsans", sans-serif', lineHeight: 1.1 }}
@@ -658,7 +657,7 @@ function BentoCTA({ onLaunch }: { onLaunch: () => void }) {
               Deploy with 100% Confidence.
             </h2>
             <p className="max-w-lg text-lg mb-8" style={{ color: '#424751' }}>
-              Stop worrying about breaking changes. Let the Knowledge Agent learn your organisation's
+              Stop worrying about breaking changes. Let the Knowledge Agent learn your organisation&apos;s
               testing patterns and ship faster every sprint — with every run making the next one smarter.
             </p>
             <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -908,7 +907,7 @@ function Testimonials() {
                   </svg>
                 ))}
               </div>
-              <p className="text-sm leading-relaxed italic flex-1" style={{ color: '#424751' }}>"{t.quote}"</p>
+              <p className="text-sm leading-relaxed italic flex-1" style={{ color: '#424751' }}>“{t.quote}”</p>
               <div className="flex items-center gap-3">
                 <div
                   className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0"
@@ -1066,13 +1065,13 @@ function ROICalculator() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8" style={{ borderTop: '1px solid rgba(194,198,211,0.3)' }}>
             <div className="text-center">
               <div className="text-3xl font-bold mb-1" style={{ color: '#ba1a1a', fontFamily: '"Parkinsans", sans-serif' }}>
-                {manualHoursPerYear.toLocaleString()}h
+                {manualHoursPerYear.toLocaleString('en-US')}h
               </div>
               <p className="text-xs" style={{ color: '#727783' }}>Manual QA hours / year</p>
             </div>
             <div className="text-center">
               <div className="text-3xl font-bold mb-1" style={{ color: '#205dae', fontFamily: '"Parkinsans", sans-serif' }}>
-                {hoursSaved.toLocaleString()}h
+                {hoursSaved.toLocaleString('en-US')}h
               </div>
               <p className="text-xs" style={{ color: '#727783' }}>Hours saved with QA-360</p>
             </div>

@@ -1,6 +1,10 @@
 'use client'
 
-import ChatInterface from '@/components/chat/ChatInterface'
+import dynamic from 'next/dynamic'
+
+const ChatInterface = dynamic(() => import('@/components/chat/ChatInterface'), {
+  ssr: false,
+})
 
 export default function ChatRoute() {
   return <ChatInterface />

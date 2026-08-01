@@ -2,6 +2,7 @@
 
 import { MessageContent, TestPlatform } from '@/lib/types'
 import WorkflowStatus from './WorkflowStatus'
+import WorkflowProgressCard from './WorkflowProgressCard'
 import AgentActivityCard from './AgentActivityCard'
 import JiraStoryCard from './JiraStoryCard'
 import UrlConfirmationCard from './UrlConfirmationCard'
@@ -14,6 +15,23 @@ import RepoSelectCard from './RepoSelectCard'
 import PublishSummaryCard from './PublishSummaryCard'
 import TextMessage from './TextMessage'
 
+const WORKFLOW_ACTION_LABELS: Record<string, string> = {
+  analyze_requirement: 'Analyze requirement',
+  update_requirement: 'Update requirement',
+  create_plan: 'Create QA plan',
+  generate_testcases: 'Generate test cases',
+  reject_testcases: 'Reject test cases',
+  approve_testcases: 'Approve test cases',
+  regenerate_testcases: 'Regenerate test cases',
+  retry_jira_upload: 'Retry Jira upload',
+  generate_automation: 'Generate automation',
+  code_review_failed: 'Request code changes',
+  approve_code_review: 'Approve code review',
+  run_tests: 'Run tests',
+  heal_failure: 'Heal failure',
+  final_push: 'Publish results',
+}
+
 interface Props {
   content: MessageContent
   /** Whether interactive controls in this message are still live */
@@ -25,6 +43,13 @@ export default function MessageRenderer({ content, interactive = true, onAction 
   switch (content.type) {
     case 'workflow_status':
       return <WorkflowStatus statusText={content.statusText!} statusState={content.statusState} />
+    case 'workflow_progress':
+      return (
+        <>
+          <WorkflowProgressCard progress={content.workflowProgress!} />
+          <WorkflowActionBar actions={content.workflowProgress?.nextPermittedActions ?? []} interactive={interactive} onAction={onAction} />
+        </>
+      )
     case 'agent_activity':
       return <AgentActivityCard agents={content.agents ?? []} />
     case 'jira_story':
@@ -53,10 +78,11 @@ export default function MessageRenderer({ content, interactive = true, onAction 
       return (
         <TestCasesCard
           text={content.text}
-          testCases={content.testCases!}
+          testCases={content.testCases ?? []}
           interactive={interactive}
           onApprove={(ids) => onAction?.('approve_tests', ids)}
           onModify={() => onAction?.('modify_tests')}
+          onEdit={(testCase, changes) => onAction?.('edit_test_case', { testCase, changes })}
         />
       )
     case 'script':
@@ -98,4 +124,25 @@ export default function MessageRenderer({ content, interactive = true, onAction 
     default:
       return <TextMessage text={content.text || ''} streaming={content.streaming} />
   }
+}
+
+function WorkflowActionBar({ actions, interactive, onAction }: { actions: string[]; interactive: boolean; onAction?: (action: string) => void }) {
+  const visibleActions = actions.filter((action) => WORKFLOW_ACTION_LABELS[action])
+  if (visibleActions.length === 0) return null
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#e4eaf2] pt-3">
+      {visibleActions.map((action) => (
+        <button
+          key={action}
+          type="button"
+          disabled={!interactive}
+          onClick={() => onAction?.(`workflow:${action}`)}
+          className="inline-flex h-8 items-center rounded-md border border-[#c9dafa] bg-[#eaf1ff] px-3 text-xs font-semibold text-[#205dae] transition hover:bg-[#dce8ff] disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {WORKFLOW_ACTION_LABELS[action]}
+        </button>
+      ))}
+    </div>
+  )
 }

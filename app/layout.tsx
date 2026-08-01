@@ -1,10 +1,21 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { DM_Sans, JetBrains_Mono, Libre_Baskerville } from "next/font/google";
 import "./globals.css";
+import { ToastProvider } from '@/components/ui/ToastProvider'
+import { OrganizationProvider } from '@/components/organization/OrganizationProvider'
+import AppActivityChrome from '@/components/app/AppActivityChrome'
+import AuthGate from '@/components/auth/AuthGate'
 
-const inter = Inter({
-  variable: "--font-inter",
+const displayFont = Libre_Baskerville({
+  variable: "--font-libre-baskerville",
   subsets: ["latin"],
+  weight: ["400", "700"],
+});
+
+const bodyFont = DM_Sans({
+  variable: "--font-manrope",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const jetbrainsMono = JetBrains_Mono({
@@ -29,9 +40,22 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${displayFont.variable} ${bodyFont.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
-      <body className="h-full overflow-hidden" style={{ fontFamily: '"Parkinsans", sans-serif' }}>{children}</body>
+      <body
+        className="h-full overflow-hidden"
+        suppressHydrationWarning
+      >
+        <ToastProvider>
+          <OrganizationProvider>
+            <AuthGate>
+              {children}
+              <AppActivityChrome />
+            </AuthGate>
+          </OrganizationProvider>
+        </ToastProvider>
+      </body>
     </html>
   );
 }
