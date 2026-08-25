@@ -39,8 +39,8 @@ export default function AppActivityChrome() {
     }
   }, [])
 
-  const isLoginRedirect = pathname === '/login'
-  if (!session || isLoginRedirect) return null
+  const isPublicLandingRoute = pathname === '/' || pathname === '/landingpage' || pathname === '/login'
+  if (!session || isPublicLandingRoute) return null
 
   const organizationName = activeOrganization?.name || session.user.organization_name || (session.user.roles.includes('super_admin') ? 'WisdomBridge' : 'Not selected')
   const workspaceName = activeWorkspace?.name || 'Workspace not selected'

@@ -15,6 +15,13 @@ export type MessageContentType =
   | 'workflow_status'
   | 'workflow_progress'
   | 'agent_activity'
+  | 'story_review'
+  | 'test_config'
+  | 'script_config'
+  | 'execution_config'
+  | 'live_execution'
+  | 'publish_decision'
+  | 'validation_result'
 
 export interface JiraStory {
   key: string
@@ -30,6 +37,11 @@ export interface JiraStory {
 export interface TestCase {
   id: string
   rowVersion?: number
+  source?: 'generated' | 'jira'
+  sourceStoryKey?: string | null
+  jiraSyncStatus?: string | null
+  jiraIssueUrl?: string | null
+  syncError?: string | null
   title: string
   description: string
   steps: string[]
@@ -43,8 +55,22 @@ export interface TestCase {
 }
 
 export type TestPlatform = 'web' | 'desktop' | 'mobile-android' | 'mobile-ios'
+export type AutomationFramework = 'pytest-playwright' | 'typescript-playwright'
+
+export interface TestCaseConfig {
+  categories: string[]
+  count: number
+}
+
+export interface ScriptGenerationConfig {
+  selectedTestCaseIds: string[]
+  workspaceId?: string | null
+  projectId?: string | null
+  framework: AutomationFramework
+}
 
 export interface AutomationScript {
+  filePath?: string
   testCaseId: string
   testCaseTitle: string
   code: string
@@ -136,6 +162,12 @@ export interface MessageContent {
   statusState?: 'loading' | 'success' | 'error'
   workflowProgress?: WorkflowProgress
   agents?: AgentActivity[]
+  testConfig?: TestCaseConfig
+  scriptConfig?: ScriptGenerationConfig
+  selectedCount?: number
+  executionId?: string
+  executionTitle?: string
+  storyKey?: string
   /** Marks an assistant text message that should stream in token-by-token */
   streaming?: boolean
 }
@@ -197,11 +229,15 @@ export interface OrgSettings {
 export type WorkflowStage =
   | 'welcome'
   | 'awaiting_jira'
+  | 'reviewing_story'
+  | 'configuring_tests'
   | 'confirming_url'
   | 'choosing_platform'
   | 'reviewing_existing'
   | 'awaiting_test_count'
   | 'reviewing_tests'
+  | 'configuring_scripts'
+  | 'ready_for_execution'
   | 'selecting_tests'
   | 'reviewing_script'
   | 'executing'

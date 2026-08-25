@@ -1,3 +1,5 @@
+import { clearSession } from '@/lib/auth-api'
+
 export interface Organization {
   id: string
   tenant_id: string
@@ -105,7 +107,7 @@ export interface ProjectApproval { project_id: string; company: { id?: string | 
 export interface DemoNotification { notification_id: string; title: string; message: string; status: string; tenant_id?: string | null; created_at: string }
 export interface DemoIncident { id: string; severity: string; title: string; description: string; company_id?: string | null; status: string; created_at: string }
 
-const PLATFORM_API_URL = process.env.NEXT_PUBLIC_PLATFORM_API_URL || 'http://localhost:8000'
+const PLATFORM_API_URL = '/api/platform'
 
 function headers(tenantId?: string): HeadersInit {
   return {
@@ -124,6 +126,10 @@ async function request<T>(path: string, init: RequestInit = {}, tenantId?: strin
       signal: controller.signal,
     })
     if (!response.ok) {
+      if (response.status === 401) {
+        clearSession()
+        throw new Error('Your session has expired. Please sign in again.')
+      }
       const body = await response.json().catch(() => null)
       const detail = body?.detail
       const validationMessage = Array.isArray(detail)

@@ -10,16 +10,15 @@ interface Props {
   messages: Message[]
   isProcessing?: boolean
   processingAgents?: AgentActivity[]
-  progressDesign?: 'center' | 'right'
   onAction: (action: string, payload?: unknown) => void
 }
 
-const INITIAL_QA_PROGRESS: WorkflowProgress = {
+export const INITIAL_QA_PROGRESS: WorkflowProgress = {
   percent: 0,
   steps: [
     { id: 'DRAFT', title: 'Jira Story / Bug / Requirement', status: 'pending' },
     { id: 'ISSUE_FETCHING', title: 'Fetch Issue Details', status: 'pending' },
-    { id: 'ISSUE_FETCHED', title: 'Issue Snapshot Fetched', status: 'pending' },
+    { id: 'ISSUE_FETCHED', title: 'Jira Story Loaded', status: 'pending' },
     { id: 'REQUIREMENT_ANALYZING', title: 'Requirement Agent', status: 'pending' },
     { id: 'REQUIREMENT_READY', title: 'Requirement Clear', status: 'pending' },
     { id: 'QA_PLAN_GENERATING', title: 'Planner Agent Creates QA Plan', status: 'pending' },
@@ -37,13 +36,9 @@ const INITIAL_QA_PROGRESS: WorkflowProgress = {
   ],
 }
 
-const CONFIGURED_PROGRESS_DESIGN = (process.env.NEXT_PUBLIC_PROGRESS_DESIGN || process.env.progress_design || 'center').toLowerCase()
-
-export default function MessageList({ messages, isProcessing, processingAgents = [], progressDesign, onAction }: Props) {
+export default function MessageList({ messages, isProcessing, processingAgents = [], onAction }: Props) {
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
-  const design = progressDesign ?? (CONFIGURED_PROGRESS_DESIGN === 'right' ? 'right' : 'center')
-  const rightRail = design === 'right'
 
   useEffect(() => {
     const container = scrollContainerRef.current
@@ -59,17 +54,11 @@ export default function MessageList({ messages, isProcessing, processingAgents =
     return () => window.cancelAnimationFrame(frame)
   }, [messages, isProcessing])
 
-  const visibleMessages = useMemo(() => {
-    if (!rightRail) return messages
-    return messages.filter((message) => !['workflow_status', 'workflow_progress'].includes(message.content.type))
-  }, [messages, rightRail])
+  const visibleMessages = useMemo(() => messages.filter((message) => !['agent_activity', 'workflow_status', 'workflow_progress'].includes(message.content.type)), [messages])
 
-  const latestProgress = useMemo(() => {
-    return [...messages].reverse().find((message) => message.content.workflowProgress)?.content.workflowProgress ?? INITIAL_QA_PROGRESS
-  }, [messages])
-
-
-  const lastId = visibleMessages[visibleMessages.length - 1]?.id
+  const latestActionableAssistantId = [...visibleMessages]
+    .reverse()
+    .find((message) => message.role === 'assistant' && isActionableMessage(message))?.id
   const firstAssistantId = visibleMessages.find((message) => message.role === 'assistant')?.id
 
   return (
@@ -77,7 +66,7 @@ export default function MessageList({ messages, isProcessing, processingAgents =
       <div ref={scrollContainerRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="space-y-5 px-6 py-6">
           {visibleMessages.map((message) => {
-            const transparentAssistant = message.role === 'assistant' && (message.content.type === 'agent_activity' || message.content.type === 'jira_story')
+            const transparentAssistant = message.role === 'assistant' && message.content.type === 'jira_story'
 
             return (
               <div key={message.id} className={`flex gap-3 ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
@@ -88,23 +77,18 @@ export default function MessageList({ messages, isProcessing, processingAgents =
                   }`}
                   style={message.role === 'user'
                     ? { background: 'linear-gradient(125deg,#205dae,#6756d7)', boxShadow: '0 8px 20px rgba(72,82,190,.18)' }
-                    : { width: rightRail ? '92%' : '82%' }
+                    : { width: '100%' }
                   }
                 >
                   {message.role === 'user' ? (
-                    <p className="text-sm leading-relaxed">{message.content.text}</p>
+                    <p className="text-sm leading-relaxed">{safeMessageText(message.content.text)}</p>
                   ) : (
                     <>
                       <MessageRenderer
                         content={message.content}
-                        interactive={message.id === lastId && !isProcessing}
+                        interactive={message.id === latestActionableAssistantId && !isProcessing}
                         onAction={onAction}
                       />
-                      {!rightRail && message.id === firstAssistantId && message.content.type !== 'workflow_progress' && (
-                        <div className="mt-4">
-                          <WorkflowProgressCard progress={INITIAL_QA_PROGRESS} />
-                        </div>
-                      )}
                     </>
                   )}
                 </div>
@@ -122,15 +106,25 @@ export default function MessageList({ messages, isProcessing, processingAgents =
           <div ref={bottomRef} />
         </div>
       </div>
-
-      {rightRail && (
-        <ProgressRightRail progress={latestProgress} />
-      )}
     </div>
   )
 }
 
-function ProgressRightRail({ progress }: { progress: WorkflowProgress }) {
+function isActionableMessage(message: Message) {
+  return ['story_review', 'test_config', 'test_cases', 'script_config', 'script', 'healed_script', 'execution_config', 'publish_decision', 'repo_select', 'platform_select', 'url_confirmation', 'workflow_progress'].includes(message.content.type)
+}
+
+function safeMessageText(value: unknown) {
+  if (typeof value === 'string') return value
+  if (value == null) return ''
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
+export function ProgressRightRail({ progress }: { progress: WorkflowProgress }) {
   const [collapsed, setCollapsed] = useState(false)
   const [showLogs, setShowLogs] = useState(true)
 

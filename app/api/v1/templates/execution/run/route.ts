@@ -11,6 +11,7 @@ export async function POST(request: Request) {
       file_name?: string
       fileName?: string
       code?: string
+      language?: string
     }> = body.scripts || []
     if (!scriptsInput.length || scriptsInput.some((script) => !script.code?.trim())) {
       return NextResponse.json({ error: 'Generated scripts with code are required for execution' }, { status: 400 })
@@ -36,6 +37,7 @@ export async function POST(request: Request) {
           testCaseId: s.testCaseId || s.id || `TC-${idx + 1}`,
           fileName: s.file_name || s.fileName || undefined,
           code: s.code || '',
+          language: s.language || body.language,
         }))
 
     createExecution({
@@ -43,7 +45,7 @@ export async function POST(request: Request) {
       status: 'queued',
       started_at: new Date().toISOString(),
       environment: body.environment_id || 'local',
-      browser: 'headless-chrome',
+      browser: body.headed ? 'headed-chrome' : 'headless-chrome',
       scripts: runnable.map((s) => ({
         script_id: s.id,
         test_case_id: s.testCaseId,
@@ -55,7 +57,7 @@ export async function POST(request: Request) {
       report_context: reportContext,
     })
 
-    void runPlaywrightExecution(executionId, runnable, origin)
+    void runPlaywrightExecution(executionId, runnable, origin, { headed: Boolean(body.headed) })
 
     return NextResponse.json({
       operation_id: `op-run-tests-${Date.now()}`,

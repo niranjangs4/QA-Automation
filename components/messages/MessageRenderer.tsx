@@ -5,6 +5,9 @@ import WorkflowStatus from './WorkflowStatus'
 import WorkflowProgressCard from './WorkflowProgressCard'
 import AgentActivityCard from './AgentActivityCard'
 import JiraStoryCard from './JiraStoryCard'
+import StoryReviewCard from './StoryReviewCard'
+import TestConfigCard from './TestConfigCard'
+import ScriptConfigCard from './ScriptConfigCard'
 import UrlConfirmationCard from './UrlConfirmationCard'
 import ExistingTestsCard from './ExistingTestsCard'
 import PlatformSelectCard from './PlatformSelectCard'
@@ -13,6 +16,9 @@ import ScriptCard from './ScriptCard'
 import ExecutionResultsCard from './ExecutionResultsCard'
 import RepoSelectCard from './RepoSelectCard'
 import PublishSummaryCard from './PublishSummaryCard'
+import ExecutionConfigCard from './ExecutionConfigCard'
+import PublishDecisionCard from './PublishDecisionCard'
+import LiveExecutionCard from './LiveExecutionCard'
 import TextMessage from './TextMessage'
 
 const WORKFLOW_ACTION_LABELS: Record<string, string> = {
@@ -54,6 +60,36 @@ export default function MessageRenderer({ content, interactive = true, onAction 
       return <AgentActivityCard agents={content.agents ?? []} />
     case 'jira_story':
       return <JiraStoryCard story={content.jiraStory!} />
+    case 'story_review':
+      return (
+        <StoryReviewCard
+          story={content.jiraStory!}
+          interactive={interactive}
+          onUse={(story) => onAction?.('use_story', story)}
+          onSync={(story) => onAction?.('sync_story_to_jira', story)}
+          onCancel={() => onAction?.('cancel_workflow')}
+        />
+      )
+    case 'test_config':
+      return (
+        <TestConfigCard
+          config={content.testConfig}
+          interactive={interactive}
+          onGenerate={(config) => onAction?.('generate_testcases_from_config', config)}
+          onCancel={() => onAction?.('cancel_workflow')}
+        />
+      )
+    case 'script_config':
+      return (
+        <ScriptConfigCard
+          testCases={content.testCases ?? []}
+          workspaceId={content.scriptConfig?.workspaceId}
+          projectId={content.scriptConfig?.projectId}
+          interactive={interactive}
+          onGenerate={(config) => onAction?.('generate_scripts_from_config', config)}
+          onCancel={() => onAction?.('cancel_workflow')}
+        />
+      )
     case 'url_confirmation':
       return (
         <UrlConfirmationCard
@@ -81,8 +117,11 @@ export default function MessageRenderer({ content, interactive = true, onAction 
           testCases={content.testCases ?? []}
           interactive={interactive}
           onApprove={(ids) => onAction?.('approve_tests', ids)}
+          onUploadToJira={(ids) => onAction?.('upload_tests_to_jira', ids)}
           onModify={() => onAction?.('modify_tests')}
+          onCancel={() => onAction?.('cancel_workflow')}
           onEdit={(testCase, changes) => onAction?.('edit_test_case', { testCase, changes })}
+          onDelete={(testCase) => onAction?.('delete_test_case', testCase)}
         />
       )
     case 'script':
@@ -93,8 +132,9 @@ export default function MessageRenderer({ content, interactive = true, onAction 
           scripts={content.scripts}
           interactive={interactive}
           mode="generate"
-          onApprove={() => onAction?.('approve_script')}
+          onApprove={(scripts) => onAction?.('approve_script', scripts)}
           onModify={() => onAction?.('modify_script')}
+          onSave={(script, code) => script.filePath && onAction?.('save_script_edit', { filePath: script.filePath, content: code })}
         />
       )
     case 'healed_script':
@@ -110,6 +150,14 @@ export default function MessageRenderer({ content, interactive = true, onAction 
       )
     case 'execution_results':
       return <ExecutionResultsCard text={content.text} results={content.executionResults!} />
+    case 'execution_config':
+      return <ExecutionConfigCard selectedCount={content.selectedCount ?? 0} interactive={interactive} onRun={() => onAction?.('run_headed_tests')} onCancel={() => onAction?.('cancel_workflow')} />
+    case 'live_execution':
+      return <LiveExecutionCard executionId={content.executionId!} title={content.executionTitle} />
+    case 'publish_decision':
+      return <PublishDecisionCard storyKey={content.storyKey} interactive={interactive} onPublish={() => onAction?.('publish_results_to_jira')} onKeepLocal={() => onAction?.('keep_results_local')} />
+    case 'validation_result':
+      return <WorkflowStatus statusText={content.statusText || content.text || ''} statusState={content.statusState} />
     case 'repo_select':
       return (
         <RepoSelectCard

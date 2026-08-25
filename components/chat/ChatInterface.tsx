@@ -11,9 +11,14 @@ import {
   OrgSettings,
   WorkflowProgress,
   AgentActivity,
+  JiraStory,
+  TestCaseConfig,
+  ScriptGenerationConfig,
+  AutomationFramework,
+  AutomationScript,
 } from '@/lib/types'
 import Sidebar from './Sidebar'
-import MessageList from './MessageList'
+import MessageList, { INITIAL_QA_PROGRESS, ProgressRightRail } from './MessageList'
 import MessageInput from './MessageInput'
 import IntegrationsPanel from './IntegrationsPanel'
 import ScriptLibraryPanel from './ScriptLibraryPanel'
@@ -36,11 +41,20 @@ interface ConvData {
     testCases: TestCase[]
     platform: TestPlatform
     workflowId?: string | null
+    resetFromWorkflowId?: string | null
     storyKey?: string | null
+    resetFromStoryKey?: string | null
     workspaceId?: string | null
     projectId?: string | null
     selectedTestCaseIds?: string[]
     approvedFilePaths?: string[]
+    automationScripts?: AutomationScript[]
+    storyDraft?: JiraStory | null
+    testConfig?: TestCaseConfig
+    framework?: AutomationFramework
+    testCaseEdit?: { id: string; rowVersion: number; changes: Partial<TestCase> }
+    scriptEdit?: { filePath: string; content: string }
+    testCaseDeleteId?: string
   }
 }
 
@@ -65,9 +79,17 @@ const ACTION_LABELS: Record<string, string> = {
   confirm_url: 'Yes, that URL is correct.',
   change_url: 'The URL is incorrect. Let me provide the correct one.',
   approve_tests: 'Approve the selected test cases.',
+  upload_tests_to_jira: 'Upload the selected test cases to Jira.',
+  use_story: 'Use this Jira story for test case generation.',
+  sync_story_to_jira: 'Update Jira with the local story changes.',
+  generate_testcases_from_config: 'Generate test cases with the selected configuration.',
+  generate_scripts_from_config: 'Generate automation scripts with the selected framework.',
   modify_tests: 'Please modify the test cases.',
-  approve_script: 'Approve the script and run all tests.',
+  approve_script: 'Execute selected scripts in headed mode.',
   modify_script: 'Please modify the script.',
+  run_headed_tests: 'Run the selected scripts in headed mode.',
+  publish_results_to_jira: 'Publish execution results to Jira.',
+  keep_results_local: 'Keep execution results local and complete the workflow.',
   approve_heal: 'Approve the healed script.',
   modify_heal: 'Please modify the healed script.',
 }
@@ -81,7 +103,7 @@ function newConversation(id: string, defaultPlatform: TestPlatform): ConvData {
     messages: getWelcomeMessages(),
     stage: 'awaiting_jira',
     workflowProgress: undefined,
-    engine: { testCount: 3, testCases: [], platform: defaultPlatform, selectedTestCaseIds: [], approvedFilePaths: [] },
+    engine: { testCount: 3, testCases: [], platform: defaultPlatform, selectedTestCaseIds: [], approvedFilePaths: [], automationScripts: [] },
   }
 }
 
@@ -205,6 +227,8 @@ export default function ChatInterface() {
       if (isProcessing || !active) return
       setIsProcessing(true)
       setProcessingAgents(agentsForStage(active.stage, text))
+      const requestedStoryKey = parseStrictStoryKey(text)
+      const startsDifferentStory = Boolean(requestedStoryKey && requestedStoryKey !== active.engine.storyKey)
 
       const userMsg: Message = {
         id: `msg-user-${++idRef.current}-${Date.now()}`,
@@ -229,18 +253,49 @@ export default function ChatInterface() {
         : null
 
       // Append user message + derive title/preview
-      const engineNow = { ...active.engine, ...engineOverride }
+      const engineNow = startsDifferentStory
+        ? {
+            ...active.engine,
+            workflowId: null,
+            resetFromWorkflowId: active.engine.workflowId || null,
+            storyKey: null,
+            resetFromStoryKey: active.engine.storyKey || null,
+            storyDraft: null,
+            testCases: [],
+            selectedTestCaseIds: [],
+            approvedFilePaths: [],
+            automationScripts: [],
+            testConfig: undefined,
+            framework: undefined,
+            testCaseEdit: undefined,
+            scriptEdit: undefined,
+            testCaseDeleteId: undefined,
+            ...engineOverride,
+          }
+        : { ...active.engine, ...engineOverride }
+      const turnStage = startsDifferentStory ? 'awaiting_jira' : active.stage
       patchActive((c) => ({
         ...c,
         engine: engineNow,
-        messages: progressMsg ? [...c.messages, userMsg, progressMsg] : [...c.messages, userMsg],
+        stage: turnStage,
+        workflowProgress: startsDifferentStory ? undefined : c.workflowProgress,
+        messages: progressMsg
+          ? [
+              ...(startsDifferentStory ? c.messages.filter((m) => !['agent_activity', 'workflow_progress', 'workflow_status'].includes(m.content.type)) : c.messages),
+              userMsg,
+              progressMsg,
+            ]
+          : [
+              ...(startsDifferentStory ? c.messages.filter((m) => !['agent_activity', 'workflow_progress', 'workflow_status'].includes(m.content.type)) : c.messages),
+              userMsg,
+            ],
         title: c.title === 'New Conversation' ? deriveTitle(text) : c.title,
         timestamp: Date.now(),
       }))
 
       await new Promise((r) => setTimeout(r, 3000))
 
-      const result = await runBackendTurn(text, active.stage, {
+      const result = await runBackendTurn(text, turnStage, {
         ...engineNow,
         settings,
       }, connection, workflowAction)
@@ -293,7 +348,7 @@ export default function ChatInterface() {
   async function runBackendTurn(
     userText: string,
     stage: WorkflowStage,
-	engineState: { testCount: number; testCases: TestCase[]; platform: TestPlatform; settings: OrgSettings },
+	engineState: ConvData['engine'] & { settings: OrgSettings },
 	jiraConnection: JiraConnection | null,
     workflowAction?: string
   ): Promise<{ messages: Message[]; nextStage: WorkflowStage; patch?: Partial<ConvData['engine']>; workflowProgress?: WorkflowProgress }> {
@@ -315,7 +370,9 @@ export default function ChatInterface() {
       })
 
       if (!res.ok) {
-        throw new Error(`Backend turn failed (${res.status})`)
+        const errorBody = await res.json().catch(() => null)
+        const detail = errorBody?.detail || errorBody?.error
+        throw new Error(detail || `Backend turn failed (${res.status})`)
       }
 
       const data = await res.json() as {
@@ -337,7 +394,7 @@ export default function ChatInterface() {
         patch: data.patch,
         workflowProgress: data.workflowProgress,
       }
-    } catch {
+    } catch (err) {
       return {
         messages: [
           {
@@ -345,7 +402,7 @@ export default function ChatInterface() {
             role: 'assistant',
             content: {
               type: 'text',
-              text: 'Unable to reach the platform backend. Ensure the AI-native backend is running and try again.',
+              text: err instanceof Error ? err.message : 'Unable to reach the platform backend. Ensure the AI-native backend is running and try again.',
             },
             timestamp: new Date(),
           },
@@ -370,6 +427,94 @@ export default function ChatInterface() {
           const ids = (payload as string[]) ?? []
           const updated = active.engine.testCases.map((tc) => ({ ...tc, selected: ids.includes(tc.id) }))
           runTurn(`Approve and automate ${ids.length} selected test case(s).`, { testCases: updated })
+          break
+        }
+        case 'use_story': {
+          runTurn('Use this Jira story for test case configuration.', { storyDraft: payload as JiraStory })
+          break
+        }
+        case 'sync_story_to_jira': {
+          runTurn('Update Jira with these local story changes.', { storyDraft: payload as JiraStory })
+          break
+        }
+        case 'generate_testcases_from_config': {
+          const config = payload as TestCaseConfig
+          runTurn(`Generate ${config.count} test case(s) for ${config.categories.join(', ')}.`, { testConfig: config, testCount: config.count })
+          break
+        }
+        case 'generate_scripts_from_config': {
+          const config = payload as ScriptGenerationConfig
+          const updated = active.engine.testCases.map((tc) => ({ ...tc, selected: config.selectedTestCaseIds.includes(tc.id) }))
+          runTurn(`Generate automation scripts using ${config.framework}.`, {
+            testCases: updated,
+            selectedTestCaseIds: config.selectedTestCaseIds,
+            framework: config.framework,
+          })
+          break
+        }
+        case 'upload_tests_to_jira': {
+          const ids = (payload as string[]) ?? []
+          const updated = active.engine.testCases.map((tc) => ({ ...tc, selected: ids.includes(tc.id) }))
+          runTurn(`Upload ${ids.length} selected test case(s) to Jira.`, { testCases: updated })
+          break
+        }
+        case 'edit_test_case': {
+          const value = payload as { testCase: TestCase; changes: Partial<TestCase> }
+          const updated = active.engine.testCases.map((item) => item.id === value.testCase.id ? { ...item, ...value.changes } : item)
+          runTurn(`Save edits to test case ${value.testCase.id}.`, { testCases: updated, testCaseEdit: { id: value.testCase.id, rowVersion: value.testCase.rowVersion || 1, changes: value.changes } })
+          break
+        }
+        case 'delete_test_case': {
+          const value = payload as TestCase
+          runTurn(`Delete test case ${value.id} from this review set.`, { testCaseDeleteId: value.id })
+          break
+        }
+        case 'save_script_edit': {
+          const value = payload as { filePath: string; content: string }
+          runTurn(`Save edited automation file ${value.filePath}.`, { scriptEdit: value })
+          break
+        }
+        case 'approve_script': {
+          const scripts = Array.isArray(payload) ? payload as AutomationScript[] : []
+          runTurn('Execute selected scripts in headed mode.', {
+            automationScripts: scripts,
+            approvedFilePaths: scripts.map((script) => script.filePath).filter(Boolean) as string[],
+            selectedTestCaseIds: scripts.map((script) => script.testCaseId).filter(Boolean) as string[],
+          })
+          break
+        }
+        case 'cancel_workflow': {
+          patchActive((c) => ({
+            ...c,
+            stage: 'awaiting_jira',
+            workflowProgress: undefined,
+            engine: {
+              ...c.engine,
+              testCases: [],
+              workflowId: null,
+              storyKey: null,
+              selectedTestCaseIds: [],
+              approvedFilePaths: [],
+              automationScripts: [],
+              storyDraft: null,
+              testConfig: undefined,
+              framework: undefined,
+              testCaseEdit: undefined,
+              scriptEdit: undefined,
+              testCaseDeleteId: undefined,
+            },
+            messages: [
+              ...c.messages,
+              {
+                id: `msg-cancel-${++idRef.current}-${Date.now()}`,
+                role: 'assistant',
+                content: { type: 'text', text: 'Cancelled the current workflow in this chat. Share another Jira story key to start fresh.' },
+                timestamp: new Date(),
+              },
+            ],
+            preview: 'Workflow cancelled. Provide a new Jira story key.',
+            timestamp: Date.now(),
+          }))
           break
         }
         case 'publish_repo': {
@@ -580,6 +725,7 @@ function ChatScreen({
   onSend,
 }: ChatScreenProps) {
   const stageLabel = active?.stage?.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) ?? (connection ? 'Ready' : 'Connect Jira in Integrations')
+  const latestProgress = active?.messages.slice().reverse().find((message) => message.content.workflowProgress)?.content.workflowProgress ?? active?.workflowProgress ?? INITIAL_QA_PROGRESS
 
   return (
     <>
@@ -612,10 +758,13 @@ function ChatScreen({
       {!connection ? (
         <NotConnectedPlaceholder onOpenIntegrations={onOpenIntegrations} />
       ) : active ? (
-        <>
-          <MessageList messages={active.messages} isProcessing={isProcessing} processingAgents={processingAgents} onAction={onAction} />
-          <MessageInput onSend={onSend} disabled={isProcessing} projectKey={connection.projectKey} />
-        </>
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <MessageList messages={active.messages} isProcessing={isProcessing} processingAgents={processingAgents} onAction={onAction} />
+            <MessageInput onSend={onSend} disabled={isProcessing} projectKey={connection.projectKey} />
+          </div>
+          <ProgressRightRail progress={latestProgress} />
+        </div>
       ) : (
         <div className="flex-1" style={{ background: 'var(--surface)' }} />
       )}
@@ -656,13 +805,18 @@ function WorkflowRail({ progress }: { progress: WorkflowProgress }) {
 
 const STAGE_ORDER: WorkflowStage[] = [
   'awaiting_jira',
+  'reviewing_story',
+  'configuring_tests',
   'confirming_url',
   'choosing_platform',
   'awaiting_test_count',
   'reviewing_tests',
+  'configuring_scripts',
   'reviewing_script',
+  'executing',
   'choosing_repo',
   'awaiting_publish',
+  'complete',
 ]
 
 function StageDots({ stage }: { stage: WorkflowStage }) {
@@ -683,6 +837,11 @@ function StageDots({ stage }: { stage: WorkflowStage }) {
       })}
     </div>
   )
+}
+
+function parseStrictStoryKey(text: string) {
+  const value = text.trim().toUpperCase()
+  return /^[A-Z][A-Z0-9]+-[1-9][0-9]*$/.test(value) ? value : null
 }
 
 function NotConnectedPlaceholder({ onOpenIntegrations }: { onOpenIntegrations: () => void }) {
@@ -713,8 +872,8 @@ function NotConnectedPlaceholder({ onOpenIntegrations }: { onOpenIntegrations: (
 }
 
 function deriveTitle(text: string): string {
-  const key = text.match(/\b([A-Z][A-Z0-9]+-\d+)\b/i)
-  if (key) return `${key[1].toUpperCase()}: New QA Workflow`
+  const key = parseStrictStoryKey(text)
+  if (key) return `${key}: New QA Workflow`
   return text.slice(0, 36)
 }
 
