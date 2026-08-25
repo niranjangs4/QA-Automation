@@ -2,7 +2,10 @@
 
 import { useState, useEffect, useRef } from 'react'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
+import { LogOut, UserRound } from 'lucide-react'
 import ShaderBackground from '@/components/ShaderBackground'
+import { AuthSession, clearSession, getStoredSession, primaryRole } from '@/lib/auth-api'
 import { LANDING_INTEGRATIONS } from '@/lib/integrations'
 
 /* ── Scroll-reveal hook ─────────────────────────────────────────────────── */
@@ -25,6 +28,12 @@ function useReveal(threshold = 0.1, rootMargin = '0px 0px -60px 0px') {
 const HERO_IMAGE = '/cloud_hero.png'
 
 interface Props { onLaunch: () => void }
+
+function routeForSession(session: AuthSession) {
+  const role = primaryRole(session)
+  if (role === 'super_admin' || role === 'company_admin') return '/organization'
+  return '/chat'
+}
 
 const STEPS = [
   { n: 1, title: 'Connect',    desc: 'Link your Jira instance and Git repository in one click.' },
@@ -238,6 +247,33 @@ export default function LandingPage({ onLaunch }: Props) {
 
 /* ── Navbar ─────────────────────────────────────────────────────────────── */
 function Nav({ scrolled, onLaunch }: { scrolled: boolean; onLaunch: () => void }) {
+  const router = useRouter()
+  const [session, setSession] = useState<AuthSession | null>(null)
+
+  useEffect(() => {
+    const syncSession = () => setSession(getStoredSession())
+    syncSession()
+    window.addEventListener('wisdombridge:auth-changed', syncSession)
+    window.addEventListener('storage', syncSession)
+    return () => {
+      window.removeEventListener('wisdombridge:auth-changed', syncSession)
+      window.removeEventListener('storage', syncSession)
+    }
+  }, [])
+
+  const launchApp = () => {
+    if (session) {
+      router.push(routeForSession(session))
+      return
+    }
+    onLaunch()
+  }
+
+  const logout = () => {
+    clearSession()
+    setSession(null)
+  }
+
   const scrollTo = (id: string) =>
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
 
@@ -275,19 +311,35 @@ function Nav({ scrolled, onLaunch }: { scrolled: boolean; onLaunch: () => void }
         </div>
 
         <div className="flex gap-3 items-center">
+          {session ? (
+            <div className="hidden max-w-[280px] items-center gap-2 rounded-lg border border-[rgba(114,119,131,0.18)] bg-white/55 px-3 py-2 text-sm text-[#424751] sm:flex">
+              <UserRound size={15} className="shrink-0 text-[#205dae]" />
+              <span className="min-w-0 truncate font-semibold">{session.user.name || session.user.email}</span>
+              <button
+                type="button"
+                onClick={logout}
+                className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-[#b42318] transition hover:bg-[#fff1ef]"
+                aria-label="Logout"
+                title="Logout"
+              >
+                <LogOut size={14} />
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={onLaunch}
+              className="hidden sm:block text-sm px-4 py-2 transition-opacity hover:opacity-70"
+              style={{ color: '#424751' }}
+            >
+              Login
+            </button>
+          )}
           <button
-            onClick={onLaunch}
-            className="hidden sm:block text-sm px-4 py-2 transition-opacity hover:opacity-70"
-            style={{ color: '#424751' }}
-          >
-            Login
-          </button>
-          <button
-            onClick={onLaunch}
+            onClick={launchApp}
             className="text-sm px-5 py-2.5 rounded-lg font-semibold transition-all duration-200 active:scale-95 shadow-sm hover:shadow-md"
             style={{ background: '#205dae', color: '#ffffff' }}
           >
-            Get Started
+            {session ? 'Dashboard' : 'Get Started'}
           </button>
         </div>
       </div>
